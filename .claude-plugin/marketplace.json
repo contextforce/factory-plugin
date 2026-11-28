@@ -1,0 +1,16 @@
+{
+  "name": "contextforce-factory",
+  "owner": {
+    "name": "ContextForce"
+  },
+  "metadata": {
+    "description": "ContextForce's software factory for Claude Code."
+  },
+  "plugins": [
+    {
+      "name": "factory",
+      "source": "./plugin",
+      "description": "The software factory: the /factory skill, its agents, scripts and dashboard."
+    }
+  ]
+}

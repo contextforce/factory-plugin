@@ -1,0 +1,36 @@
+#!/usr/bin/env python3
+"""Serve the factory dashboard on http://localhost:<port>/dashboard.html.
+
+Usage: serve [port]      (default 8000)
+
+/dashboard.html comes from the plugin; every other path, including the jobs/
+listings the dashboard reads, from the project's factory/ folder.
+"""
+
+import sys
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import project  # sibling module in the plugin's bin/
+
+DASHBOARD = Path(__file__).resolve().parents[1] / "dashboard.html"
+
+
+class Handler(SimpleHTTPRequestHandler):
+    def translate_path(self, path):
+        if path.split("?", 1)[0] == "/dashboard.html":
+            return str(DASHBOARD)
+        return super().translate_path(path)
+
+
+def main(argv):
+    port = int(argv[0]) if argv else 8000
+    handler = partial(Handler, directory=str(project.root() / "factory"))
+    server = ThreadingHTTPServer(("localhost", port), handler)
+    print(f"serving the dashboard on http://localhost:{port}/dashboard.html")
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

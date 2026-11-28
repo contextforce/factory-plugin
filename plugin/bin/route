@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Map intake's risk and surfaces to the job's agent set.
+
+Usage: route <job-id>
+
+Reads `risk`, `surfaces`, `rescoped` and `work` from intake.md (through job.json),
+sizes the reviews from config.json's `routing` and `surface_reviewers` tables
+(`reviewers_for`), matches the model of the spec-writer, builder and approver to
+the work (`models_for`), and records both in job.json with `job agents`: `models`
+(intake's is its agents/intake.md frontmatter, since it ran before routing),
+`reviewers`, and `reasons`, one line per agent saying why it got its model.
+Prints the agent set.
+"""
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import project  # sibling module in the plugin's bin/
+
+FACTORY = project.root() / "factory"
+CONFIG = json.loads((FACTORY / "config.json").read_text())
+
+
+def die(msg):
+    print(f"route: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+
+def agent_model(path):
+    """The `model:` value from an agent file's leading `---` frontmatter."""
+    if not path.is_file():
+        die(f"{path} doesn't exist")
+    lines = path.read_text().splitlines()
+    if lines and lines[0].strip() == "---":
+        for line in lines[1:]:
+            if line.strip() == "---":
+                break
+            if line.startswith("model:") and line[6:].strip():
+                return line[6:].strip()
+    die(f"{path} has no model: line in its frontmatter")
+
+
+def models_for(intake):
+    """{agent: (model, reason)} for the spec-writer, builder and approver: Opus for the approver (the final merge
+    gate), design-heavy UI/UX building and ambiguous specs, Haiku for low-risk script work, Sonnet for the rest."""
+    design = intake.get("work") == "design" or bool({"ui", "ux"} & set(intake["surfaces"]))
+    script = intake.get("work") == "script"
+    if design:
+        builder = ("opus", "design-heavy UI/UX building")
+    elif script and intake["risk"] == "low":
+        builder = ("haiku", "low-risk script work (crawl, backfill, data run, wiring)")
+    elif script:
+        builder = ("sonnet", "script work at risk " + intake["risk"])
+    else:
+        builder = ("sonnet", "ordinary building")
+    ambiguous = intake.get("rescoped") or intake["risk"] == "high"
+    return {
+        "spec-writer": ("opus", "ambiguous spec (rescoped or high risk)") if ambiguous else ("sonnet", "clear scope"),
+        "builder": builder,
+        "approver": ("opus", "the final merge gate is a judgment call"),
+    }
+
+
+def reviewers_for(config, risk, surfaces):
+    """{reviewer: model}: routing[risk], plus the reviewer named after each surface (ui, ux, security); every
+    reviewer the config names for a high risk. A model is the routing[risk] entry's, else the first
+    surface_reviewers entry naming that reviewer. Exits for an unknown risk or surface."""
+    base = config["routing"].get(risk)
+    if base is None:
+        die(f"risk {risk!r} isn't in config.json routing ({', '.join(config['routing'])})")
+    named = {}
+    for table in config["surface_reviewers"].values():
+        for name, model in table.items():
+            named.setdefault(name, model)
+    for surface in surfaces:
+        if surface not in named:
+            die(f"surface {surface!r} has no reviewer in config.json surface_reviewers ({', '.join(named)})")
+    reviewers = dict(base)
+    for name in named if risk == "high" else surfaces:
+        reviewers.setdefault(name, named[name])
+    return reviewers
+
+
+def agent_set(config, intake, agents_dir):
+    """job.json `agents`: every agent's model, the reviewers, and one reason per agent."""
+    reviewers = reviewers_for(config, intake["risk"], intake["surfaces"])
+    picked = models_for(intake)
+    base = config["routing"][intake["risk"]]
+    return {
+        "models": {"intake": agent_model(agents_dir / "intake.md"), **{k: m for k, (m, _) in picked.items()}},
+        "reviewers": reviewers,
+        "reasons": {"intake": "its agent file (it runs before routing)", **{k: r for k, (_, r) in picked.items()},
+                    **{r: f"config.json routing for risk {intake['risk']}" if r in base
+                       else "config.json surface_reviewers" for r in reviewers}},
+    }
+
+
+def main(argv):
+    if len(argv) != 1:
+        die("usage: route <job-id>")
+    job_id = argv[0]
+    job_bin = str(Path(__file__).resolve().parent / "job")
+    res = subprocess.run([job_bin, "sync", job_id], capture_output=True, text=True)
+    if res.returncode != 0:
+        die(res.stderr.strip())
+    job = json.loads((FACTORY / "jobs" / job_id / "job.json").read_text())
+    intake = job["intake"] or die(f"{job_id} has no intake.md")
+    agents = agent_set(CONFIG, intake, Path(__file__).resolve().parents[1] / "agents")
+    models, reviewers = agents["models"], agents["reviewers"]
+    res = subprocess.run([job_bin, "agents", job_id, json.dumps(agents)], capture_output=True, text=True)
+    if res.returncode != 0:
+        die(res.stderr.strip())
+    print(f"{job_id}: " + ", ".join(f"{k} {m}" for k, m in models.items() if k != "intake")
+          + "; reviewers " + ", ".join(f"{k} {v}" for k, v in reviewers.items()))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

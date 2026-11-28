@@ -1,0 +1,8 @@
+{
+  "name": "factory",
+  "version": "1.8.0",
+  "description": "The software factory: builds GitHub issues labeled factory into merged PRs through intake, spec, build, gate, review and approve.",
+  "author": {
+    "name": "ContextForce"
+  }
+}
