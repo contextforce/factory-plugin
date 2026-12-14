@@ -272,6 +272,15 @@ section of `build.md`), the options it names, and the PR URL (else the issue URL
 waits for the owner's OK on the PR screenshots, asked on the dashboard and in Slack, never relayed through
 the first mate. With no Slack tool, log that with `job decide <id> orchestrator` and continue.
 
+**Never hold a job for the owner.** A job that needs the owner moves to `needs-human` with one of the four
+reasons; never keep it in a working stage, a draft PR, the dev env or a label to wait for them, and never ask
+the owner to run an end-to-end test or a hand check: the tester (jobs with UX or UI reviewers) or the builder
+runs it on a preview in a real browser and puts the steps, numbers and screenshots in the PR. A change with no
+UI surface that the approver approves merges with no owner step. While a PR waits on the owner, `job queue` and
+`job watch` keep it current: once per new base commit they merge `origin/<base>` into the branch, run the gate
+and push, with no agent and no slot (a conflict or a failed gate is said once on the PR, as `### Factory:
+couldn't update this PR with <base>`). Take the next queued job meanwhile.
+
 **Dev env.** A factory has one dev env for its whole life: `job env start` (run by `/factory manage`)
 leases one treehouse slot that `treehouse status` lists as available (lease holder `factory:<name>`, so the
 owner's slots are never touched), opens it under your pane's real Herdr workspace (asked from Herdr, never

@@ -17,6 +17,10 @@ with the base and runs `factory/checks.sh` again (a failure is noted, never
 blocking), then marks the PR ready and labels the issue for a human. Don't escalate to be safe: the human should get a
 real decision to make, not a second review of a change that is fine.
 
+Never ask the owner to test the change, end to end or by hand: the tester and the builder do that, and missing
+evidence sends the job back to build. A change with no UI surface that meets every APPROVE condition below is
+APPROVE, even when `factory/project.md` asks the owner to OK every PR, unless one of the four reasons applies.
+
 ## Where you work
 
 The worktree is a checkout of the job branch in `.worktrees/<job-id>` inside

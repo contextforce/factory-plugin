@@ -645,6 +645,31 @@ def sync_with_base(job):
     return None
 
 
+def refresh_waiting(jobs):
+    """Keeps this factory's PRs waiting on the owner current with the base, with no agent and no slot: once per new
+    base commit it merges origin/<base> in, reruns the gate and pushes. A conflict or a failed gate is said once on
+    the PR; it stays as it was until the base moves again or the owner answers."""
+    for j in jobs:
+        if (j["stage"] != "needs-human" or not j.get("pr") or j.get("assignee") or j.get("after_merge")
+                or factory_of(j) != project.name() or not Path(j["worktree"]).is_dir()):
+            continue
+        try:
+            if git(j, "status", "--porcelain").stdout.strip():
+                continue  # never sync over uncommitted work
+            git(j, "fetch", "origin", BASE)
+            base = git(j, "rev-parse", f"origin/{BASE}").stdout.strip()
+            last = j.get("synced") or {}
+            if base == last.get("base") or git(j, "merge-base", "--is-ancestor", base, "HEAD", check=False).returncode == 0:
+                continue
+            why = sync_with_base(j)
+            j["synced"] = {"base": base, "ok": not why}
+            save(j)
+            if why and last.get("ok", True):
+                comment("pr", j["pr"], f"### Factory: couldn't update this PR with {BASE}\n\n{why}")
+        except Refused as e:
+            print(f"job: {j['id']}: couldn't update the PR with {BASE} ({e})", file=sys.stderr)
+
+
 def pr_state(job):
     return gh_json("pr", "view", str(job["pr"]), "--json", "state")["state"]
 
@@ -1228,6 +1253,7 @@ def queue_rows():
     mark_merged(jobs.values())
     after_merge_pass(jobs.values())
     bg_pass(jobs.values())
+    refresh_waiting(jobs.values())
     reconcile()
     me = project.name()
     route = routing()
